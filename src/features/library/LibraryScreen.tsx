@@ -102,6 +102,8 @@ export default function LibraryScreen() {
   const [preferences, setPreferences] =
     useState<GamePreferences>(DEFAULT_PREFERENCES);
   const preferencesRef = useRef(preferences);
+  const preferencesLoaded = useRef(false);
+  const libraryRequestId = useRef(0);
   const filtersRef = useRef<HTMLElement>(null);
   const activeFilterPillRef = useRef<HTMLSpanElement>(null);
   const activeFilterPillReady = useRef(false);
@@ -218,7 +220,9 @@ export default function LibraryScreen() {
       const next = change(preferencesRef.current);
       preferencesRef.current = next;
       setPreferences(next);
-      if (isTauri())
+      if (!preferencesLoaded.current) {
+        setNotice("Settings were changed for this session but were not saved because the saved settings could not be loaded.");
+      } else if (isTauri())
         void savePreferences(next).catch((error) =>
           setNotice(`Could not save Nyx settings: ${String(error)}`),
         );
@@ -227,12 +231,14 @@ export default function LibraryScreen() {
   );
 
   const readLibrary = useCallback(async (includePreferences = false) => {
+    const requestId = ++libraryRequestId.current;
     if (!isTauri()) {
       setScanError(
         "Open Nyx as the desktop app to scan D:\\Games. The browser preview cannot read local drives.",
       );
       setPreferencesReady(true);
       setLoading(false);
+      preferencesLoaded.current = true;
       return;
     }
     setLoading(true);
@@ -242,7 +248,9 @@ export default function LibraryScreen() {
         (value) => ({ ok: true as const, value }),
         (error) => ({ ok: false as const, error }),
       );
+      if (requestId !== libraryRequestId.current) return;
       if (preferenceResult.ok) {
+        preferencesLoaded.current = true;
         const restored = preferenceResult.value;
         preferencesRef.current = restored;
         setPreferences(restored);
@@ -257,6 +265,7 @@ export default function LibraryScreen() {
       (value) => ({ ok: true as const, value }),
       (error) => ({ ok: false as const, error }),
     );
+    if (requestId !== libraryRequestId.current) return;
     if (libraryResult.ok) {
       setGames(libraryResult.value.games);
       setActivePath((current) =>

@@ -4,6 +4,7 @@ use serde::Serialize;
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -35,6 +36,26 @@ pub(crate) struct GameFolder {
 pub(crate) struct ScanResult {
     games: Vec<GameFolder>,
     warnings: Vec<String>,
+}
+
+#[tauri::command]
+pub(crate) fn backup_preferences_file(app: AppHandle) -> Result<String, String> {
+    let source = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| format!("Could not locate Nyx settings: {error}"))?
+        .join("nyx-settings.json");
+    if !source.is_file() {
+        return Err("Nyx settings file does not exist to back up.".into());
+    }
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| format!("Could not timestamp settings backup: {error}"))?
+        .as_secs();
+    let destination = source.with_file_name(format!("nyx-settings.json.corrupt-{timestamp}.bak"));
+    fs::copy(&source, &destination)
+        .map_err(|error| format!("Could not back up Nyx settings: {error}"))?;
+    Ok(display_path(&destination))
 }
 
 #[tauri::command]

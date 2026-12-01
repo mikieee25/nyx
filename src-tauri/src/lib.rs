@@ -54,6 +54,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library::scan_games,
             library::scan_game,
+            library::backup_preferences_file,
             library::launch_game,
             artwork::has_sgdb_api_key,
             artwork::set_sgdb_api_key,
