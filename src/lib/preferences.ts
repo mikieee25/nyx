@@ -44,11 +44,14 @@ export async function loadPreferences(): Promise<GamePreferences> {
     ) {
       throw new Error("Nyx settings are incomplete or damaged.");
     }
-    return {
+    const restored = {
       ...candidate,
       libraryPaths: candidate.libraryPaths ?? [...DEFAULT_PREFERENCES.libraryPaths],
       vibrationEnabled: candidate.vibrationEnabled ?? true,
     } as GamePreferences;
+    await store.set(STORE_KEY, restored);
+    await store.save();
+    return restored;
   } catch (error) {
     let backup = "";
     try {

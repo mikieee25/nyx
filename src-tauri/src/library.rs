@@ -41,11 +41,8 @@ pub(crate) struct ScanResult {
 
 #[tauri::command]
 pub(crate) fn backup_preferences_file(app: AppHandle) -> Result<String, String> {
-    let source = app
-        .path()
-        .app_config_dir()
-        .map_err(|error| format!("Could not locate Nyx settings: {error}"))?
-        .join("nyx-settings.json");
+    let source = tauri_plugin_store::resolve_store_path(&app, "nyx-settings.json")
+        .map_err(|error| format!("Could not locate Nyx settings: {error}"))?;
     if !source.is_file() {
         return Err("Nyx settings file does not exist to back up.".into());
     }
