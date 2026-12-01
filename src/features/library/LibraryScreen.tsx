@@ -48,6 +48,7 @@ import {
   isTauri,
   launchGame,
   saveSteamGridDBKey,
+  scanGame,
   scanGames,
   searchSteamGridDBArtwork,
   searchSteamGridDBGames,
@@ -880,9 +881,22 @@ export default function LibraryScreen() {
         artwork.id,
         preferencesRef.current.libraryPaths,
       );
+      const refreshed = await scanGame(
+        selected.path,
+        preferencesRef.current.libraryPaths,
+      );
+      if (refreshed.warnings.length)
+        setNotice(refreshed.warnings.join(" · "));
+      const refreshedGame = refreshed.games[0];
+      if (refreshedGame)
+        setGames((current) =>
+          current.map((game) =>
+            game.path === refreshedGame.path ? refreshedGame : game,
+          ),
+        );
       setArtworkOpen(false);
-      await readLibrary();
-      setNotice(`Artwork saved for ${selected.name}.`);
+      if (!refreshed.warnings.length)
+        setNotice(`Artwork saved for ${selected.name}.`);
     } catch (error) {
       setArtworkError(String(error));
     } finally {

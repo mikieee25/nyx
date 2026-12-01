@@ -16,6 +16,10 @@ export function scanGames(libraryRoots: string[]) {
   return invoke<GameScanResult>("scan_games", { libraryRoots });
 }
 
+export function scanGame(gamePath: string, libraryRoots: string[]) {
+  return invoke<GameScanResult>("scan_game", { gamePath, libraryRoots });
+}
+
 export function launchGame(executablePath: string, libraryRoots: string[]) {
   return invoke<void>("launch_game", { executablePath, libraryRoots });
 }

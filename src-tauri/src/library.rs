@@ -47,6 +47,41 @@ pub(crate) async fn scan_games(
         .map_err(|error| format!("Could not complete library scan: {error}"))
 }
 
+#[tauri::command]
+pub(crate) async fn scan_game(
+    app: AppHandle,
+    game_path: String,
+    library_roots: Vec<String>,
+) -> Result<ScanResult, String> {
+    let roots = canonical_library_roots(&library_roots)?;
+    let game_path = fs::canonicalize(&game_path)
+        .map_err(|error| format!("Cannot access game folder {game_path}: {error}"))?;
+    if !game_path.is_dir()
+        || !roots.iter().any(|root| {
+            game_path.parent().is_some_and(|parent| {
+                parent
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(&root.to_string_lossy())
+            })
+        })
+    {
+        return Err(
+            "Game folder must be an immediate child of a configured library folder.".into(),
+        );
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(windows)]
+        let _com_apartment = ComApartment::initialize().ok();
+        let mut warnings = Vec::new();
+        let games = scan_game_folder(&app, &game_path, &mut warnings)
+            .into_iter()
+            .collect();
+        ScanResult { games, warnings }
+    })
+    .await
+    .map_err(|error| format!("Could not scan game folder: {error}"))
+}
+
 fn scan_games_blocking(app: AppHandle, library_roots: Vec<String>) -> ScanResult {
     #[cfg(windows)]
     let _com_apartment = match ComApartment::initialize() {
@@ -111,29 +146,9 @@ fn scan_games_blocking(app: AppHandle, library_roots: Vec<String>) -> ScanResult
                 continue;
             }
             let path = entry.path();
-            let executables = find_executables(&path, &mut warnings);
-            if executables.is_empty() {
-                continue;
+            if let Some(game) = scan_game_folder(&app, &path, &mut warnings) {
+                folders.push(game);
             }
-            let cover_data_url = match artwork::cached_cover(&app, &path) {
-                Ok(Some(cover)) => Some(cover),
-                Ok(None) => find_cover(&path),
-                Err(error) => {
-                    warnings.push(format!(
-                        "Could not load cached artwork for {}: {error}",
-                        display_path(&path)
-                    ));
-                    find_cover(&path)
-                }
-            };
-            folders.push(GameFolder {
-                name: entry.file_name().to_string_lossy().into_owned(),
-                cover_data_url,
-                icon_data_url: preferred_executable(&path, &executables)
-                    .and_then(|candidate| executable_icon(Path::new(&candidate.path))),
-                executables,
-                path: display_path(&path),
-            });
         }
     }
     folders.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
@@ -141,6 +156,40 @@ fn scan_games_blocking(app: AppHandle, library_roots: Vec<String>) -> ScanResult
         games: folders,
         warnings,
     }
+}
+
+fn scan_game_folder(
+    app: &AppHandle,
+    path: &Path,
+    warnings: &mut Vec<String>,
+) -> Option<GameFolder> {
+    let executables = find_executables(path, warnings);
+    if executables.is_empty() {
+        return None;
+    }
+    let cover_data_url = match artwork::cached_cover(app, path) {
+        Ok(Some(cover)) => Some(cover),
+        Ok(None) => find_cover(path),
+        Err(error) => {
+            warnings.push(format!(
+                "Could not load cached artwork for {}: {error}",
+                display_path(path)
+            ));
+            find_cover(path)
+        }
+    };
+    Some(GameFolder {
+        name: path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+        cover_data_url,
+        icon_data_url: preferred_executable(path, &executables)
+            .and_then(|candidate| executable_icon(Path::new(&candidate.path))),
+        executables,
+        path: display_path(path),
+    })
 }
 
 pub(crate) fn canonical_library_roots(paths: &[String]) -> Result<Vec<PathBuf>, String> {
