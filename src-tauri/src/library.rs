@@ -9,6 +9,9 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager};
 
 const MAX_COVER_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_EXECUTABLE_DEPTH: usize = 4;
+const SKIPPED_EXECUTABLE_DIRECTORIES: [&str; 5] =
+    ["redist", "_redist", "directx", "support", "__installer"];
 const ART_NAMES: [&str; 5] = ["cover", "poster", "artwork", "banner", "folder"];
 const ART_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 const ART_DIRECTORIES: [&str; 5] = ["covers", "art", "artwork", "images", "media"];
@@ -127,8 +130,7 @@ fn scan_games_blocking(app: AppHandle, library_roots: Vec<String>) -> ScanResult
             folders.push(GameFolder {
                 name: entry.file_name().to_string_lossy().into_owned(),
                 cover_data_url,
-                icon_data_url: executables
-                    .first()
+                icon_data_url: preferred_executable(&path, &executables)
                     .and_then(|candidate| executable_icon(Path::new(&candidate.path))),
                 executables,
                 path: display_path(&path),
@@ -165,9 +167,9 @@ pub(crate) fn canonical_library_roots(paths: &[String]) -> Result<Vec<PathBuf>, 
 }
 
 fn find_executables(game_root: &Path, warnings: &mut Vec<String>) -> Vec<ExecutableCandidate> {
-    let mut pending = vec![game_root.to_path_buf()];
+    let mut pending = vec![(game_root.to_path_buf(), 0usize)];
     let mut candidates = Vec::new();
-    while let Some(directory) = pending.pop() {
+    while let Some((directory, depth)) = pending.pop() {
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(error) => {
@@ -197,10 +199,17 @@ fn find_executables(game_root: &Path, warnings: &mut Vec<String>) -> Vec<Executa
                 continue;
             }
             if kind.is_dir() {
-                pending.push(entry.path());
+                let directory_name = entry.file_name();
+                if depth < MAX_EXECUTABLE_DEPTH
+                    && !SKIPPED_EXECUTABLE_DIRECTORIES
+                        .iter()
+                        .any(|name| directory_name.to_string_lossy().eq_ignore_ascii_case(name))
+                {
+                    pending.push((entry.path(), depth + 1));
+                }
                 continue;
             }
-            if kind.is_file() && is_exe(&entry.path()) {
+            if kind.is_file() && is_game_executable(&entry.path()) {
                 candidates.push(ExecutableCandidate {
                     name: entry.file_name().to_string_lossy().into_owned(),
                     path: display_path(&entry.path()),
@@ -210,6 +219,59 @@ fn find_executables(game_root: &Path, warnings: &mut Vec<String>) -> Vec<Executa
     }
     candidates.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     candidates
+}
+
+fn is_game_executable(path: &Path) -> bool {
+    if !is_exe(path) {
+        return false;
+    }
+    let name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    !(name.starts_with("unins")
+        || name.starts_with("vc_redist")
+        || name.starts_with("unitycrashhandler")
+        || name.contains("crashreport")
+        || name.starts_with("dxsetup")
+        || name.starts_with("dxwebsetup"))
+}
+
+fn preferred_executable<'a>(
+    game_root: &Path,
+    candidates: &'a [ExecutableCandidate],
+) -> Option<&'a ExecutableCandidate> {
+    let game_name = game_root
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect::<String>();
+    candidates.iter().min_by_key(|candidate| {
+        let executable_name = Path::new(&candidate.name)
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .chars()
+            .filter(|character| character.is_ascii_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>();
+        let path = Path::new(&candidate.path);
+        let depth = path.components().count();
+        let release_directory = candidate.path.to_ascii_lowercase().contains("\\binaries\\")
+            || candidate.path.to_ascii_lowercase().contains("\\win64\\")
+            || candidate.path.to_ascii_lowercase().contains("\\shipping\\");
+        (
+            !(!game_name.is_empty()
+                && (executable_name.contains(&game_name) || game_name.contains(&executable_name))),
+            !release_directory,
+            depth,
+            candidate.name.to_ascii_lowercase(),
+        )
+    })
 }
 
 #[cfg(windows)]
