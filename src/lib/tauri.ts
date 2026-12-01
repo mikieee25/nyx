@@ -8,11 +8,12 @@ export type SteamGridDBArtwork = {
   dimensions: string;
   thumb: string;
 };
+export type GameScanResult = { games: GameFolder[]; warnings: string[] };
 
 export { isTauri };
 
 export function scanGames(libraryRoots: string[]) {
-  return invoke<GameFolder[]>("scan_games", { libraryRoots });
+  return invoke<GameScanResult>("scan_games", { libraryRoots });
 }
 
 export function launchGame(executablePath: string, libraryRoots: string[]) {

@@ -29,33 +29,101 @@ pub(crate) struct GameFolder {
     executables: Vec<ExecutableCandidate>,
 }
 
+#[derive(Serialize)]
+pub(crate) struct ScanResult {
+    games: Vec<GameFolder>,
+    warnings: Vec<String>,
+}
+
 #[tauri::command]
-pub(crate) fn scan_games(
+pub(crate) async fn scan_games(
     app: AppHandle,
     library_roots: Vec<String>,
-) -> Result<Vec<GameFolder>, String> {
-    let roots = canonical_library_roots(&library_roots)?;
+) -> Result<ScanResult, String> {
+    tauri::async_runtime::spawn_blocking(move || scan_games_blocking(app, library_roots))
+        .await
+        .map_err(|error| format!("Could not complete library scan: {error}"))
+}
+
+fn scan_games_blocking(app: AppHandle, library_roots: Vec<String>) -> ScanResult {
+    #[cfg(windows)]
+    let _com_apartment = match ComApartment::initialize() {
+        Ok(apartment) => Some(apartment),
+        Err(error) => {
+            eprintln!("Nyx could not initialize COM for game icons: {error}");
+            None
+        }
+    };
+
+    let mut warnings = Vec::new();
     let mut folders = Vec::new();
 
-    for root in roots {
-        let entries = fs::read_dir(&root)
-            .map_err(|error| format!("Cannot read library folder {}: {error}", root.display()))?;
+    for configured_root in library_roots {
+        let root = match fs::canonicalize(&configured_root) {
+            Ok(root) if root.is_dir() => root,
+            Ok(_) => {
+                warnings.push(format!(
+                    "Library location is not a folder: {configured_root}"
+                ));
+                continue;
+            }
+            Err(error) => {
+                warnings.push(format!(
+                    "Cannot access library folder {configured_root}: {error}"
+                ));
+                continue;
+            }
+        };
+        let entries = match fs::read_dir(&root) {
+            Ok(entries) => entries,
+            Err(error) => {
+                warnings.push(format!(
+                    "Cannot read library folder {}: {error}",
+                    root.display()
+                ));
+                continue;
+            }
+        };
         for entry in entries {
-            let entry = entry.map_err(|error| {
-                format!("Cannot inspect a folder in {}: {error}", root.display())
-            })?;
-            let file_type = entry
-                .file_type()
-                .map_err(|error| format!("Cannot inspect {}: {error}", entry.path().display()))?;
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    warnings.push(format!(
+                        "Cannot inspect a folder in {}: {error}",
+                        root.display()
+                    ));
+                    continue;
+                }
+            };
+            let file_type = match entry.file_type() {
+                Ok(file_type) => file_type,
+                Err(error) => {
+                    warnings.push(format!(
+                        "Cannot inspect {}: {error}",
+                        entry.path().display()
+                    ));
+                    continue;
+                }
+            };
             if !file_type.is_dir() || file_type.is_symlink() {
                 continue;
             }
             let path = entry.path();
-            let executables = find_executables(&path)?;
+            let executables = find_executables(&path, &mut warnings);
             if executables.is_empty() {
                 continue;
             }
-            let cover_data_url = artwork::cached_cover(&app, &path)?.or_else(|| find_cover(&path));
+            let cover_data_url = match artwork::cached_cover(&app, &path) {
+                Ok(Some(cover)) => Some(cover),
+                Ok(None) => find_cover(&path),
+                Err(error) => {
+                    warnings.push(format!(
+                        "Could not load cached artwork for {}: {error}",
+                        display_path(&path)
+                    ));
+                    find_cover(&path)
+                }
+            };
             folders.push(GameFolder {
                 name: entry.file_name().to_string_lossy().into_owned(),
                 cover_data_url,
@@ -68,7 +136,10 @@ pub(crate) fn scan_games(
         }
     }
     folders.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    Ok(folders)
+    ScanResult {
+        games: folders,
+        warnings,
+    }
 }
 
 pub(crate) fn canonical_library_roots(paths: &[String]) -> Result<Vec<PathBuf>, String> {
@@ -93,18 +164,35 @@ pub(crate) fn canonical_library_roots(paths: &[String]) -> Result<Vec<PathBuf>, 
     Ok(roots)
 }
 
-fn find_executables(game_root: &Path) -> Result<Vec<ExecutableCandidate>, String> {
+fn find_executables(game_root: &Path, warnings: &mut Vec<String>) -> Vec<ExecutableCandidate> {
     let mut pending = vec![game_root.to_path_buf()];
     let mut candidates = Vec::new();
     while let Some(directory) = pending.pop() {
-        let entries = fs::read_dir(&directory)
-            .map_err(|error| format!("Cannot scan {}: {error}", directory.display()))?;
+        let entries = match fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(error) => {
+                warnings.push(format!("Cannot scan {}: {error}", directory.display()));
+                continue;
+            }
+        };
         for entry in entries {
-            let entry = entry
-                .map_err(|error| format!("Cannot inspect {}: {error}", directory.display()))?;
-            let kind = entry
-                .file_type()
-                .map_err(|error| format!("Cannot inspect {}: {error}", entry.path().display()))?;
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    warnings.push(format!("Cannot inspect {}: {error}", directory.display()));
+                    continue;
+                }
+            };
+            let kind = match entry.file_type() {
+                Ok(kind) => kind,
+                Err(error) => {
+                    warnings.push(format!(
+                        "Cannot inspect {}: {error}",
+                        entry.path().display()
+                    ));
+                    continue;
+                }
+            };
             if kind.is_symlink() {
                 continue;
             }
@@ -121,7 +209,28 @@ fn find_executables(game_root: &Path) -> Result<Vec<ExecutableCandidate>, String
         }
     }
     candidates.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    Ok(candidates)
+    candidates
+}
+
+#[cfg(windows)]
+struct ComApartment;
+
+#[cfg(windows)]
+impl ComApartment {
+    fn initialize() -> Result<Self, String> {
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
+            .ok()
+            .map_err(|error| format!("COM initialization failed: {error}"))?;
+        Ok(Self)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        unsafe { windows::Win32::System::Com::CoUninitialize() };
+    }
 }
 
 fn display_path(path: &Path) -> String {

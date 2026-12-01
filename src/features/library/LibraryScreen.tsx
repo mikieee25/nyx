@@ -247,18 +247,20 @@ export default function LibraryScreen() {
       (error) => ({ ok: false as const, error }),
     );
     if (libraryResult.ok) {
-      setGames(libraryResult.value);
+      setGames(libraryResult.value.games);
       setActivePath((current) =>
-        libraryResult.value.some((game) => game.path === current)
+        libraryResult.value.games.some((game) => game.path === current)
           ? current
-          : (libraryResult.value[0]?.path ?? ""),
+          : (libraryResult.value.games[0]?.path ?? ""),
       );
+      if (libraryResult.value.warnings.length)
+        setNotice(libraryResult.value.warnings.join(" · "));
       setScanError("");
       if (includePreferences) {
         const stale = Object.entries(
           preferencesRef.current.executableByGame,
         ).some(([path, executable]) => {
-          const game = libraryResult.value.find((item) => item.path === path);
+          const game = libraryResult.value.games.find((item) => item.path === path);
           return (
             game && !game.executables.some((item) => item.path === executable)
           );
