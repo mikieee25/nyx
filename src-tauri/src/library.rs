@@ -4,7 +4,6 @@ use serde::Serialize;
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -461,6 +460,33 @@ pub(crate) fn launch_game(
     executable_path: String,
     library_roots: Vec<String>,
 ) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        launch_game_windows(app, executable_path, library_roots)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, executable_path, library_roots);
+        Err("Game launching is only supported on Windows.".into())
+    }
+}
+
+#[cfg(windows)]
+fn launch_game_windows(
+    app: AppHandle,
+    executable_path: String,
+    library_roots: Vec<String>,
+) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::{
+        Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
+        System::Threading::{WaitForSingleObject, INFINITE},
+        UI::{
+            Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW},
+            WindowsAndMessaging::SW_SHOWNORMAL,
+        },
+    };
+
     let roots = canonical_library_roots(&library_roots)?;
     let executable = fs::canonicalize(&executable_path)
         .map_err(|error| format!("Cannot find the selected game executable: {error}"))?;
@@ -474,10 +500,30 @@ pub(crate) fn launch_game(
         .parent()
         .ok_or("The executable has no parent folder")?
         .to_path_buf();
-    let mut child = Command::new(&executable)
-        .current_dir(working_directory)
-        .spawn()
-        .map_err(|error| format!("Windows could not start {}: {error}", executable.display()))?;
+    let wide_verb: Vec<u16> = "open".encode_utf16().chain(Some(0)).collect();
+    let wide_executable: Vec<u16> = executable
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    let wide_directory: Vec<u16> = working_directory
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    let mut launch_info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: windows::core::PCWSTR(wide_verb.as_ptr()),
+        lpFile: windows::core::PCWSTR(wide_executable.as_ptr()),
+        lpDirectory: windows::core::PCWSTR(wide_directory.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe { ShellExecuteExW(&mut launch_info) }
+        .map_err(|error| format!("Windows could not open {}: {error}", executable.display()))?;
+    let process = launch_info.hProcess;
+    let process_handle = process.0 as usize;
 
     if let Err(error) = app.emit("game-started", &executable_path) {
         eprintln!("Nyx could not notify the launcher that the game started: {error}");
@@ -490,12 +536,29 @@ pub(crate) fn launch_game(
     }
 
     std::thread::spawn(move || {
-        if let Err(error) = child.wait() {
-            eprintln!("Nyx could not wait for the game process to exit: {error}");
-        }
-        crate::show_main_window(&app);
-        if let Err(error) = app.emit("game-exited", ()) {
-            eprintln!("Nyx could not notify the launcher that the game exited: {error}");
+        let process = HANDLE(process_handle as _);
+        if !process.is_invalid() {
+            let startup_wait = unsafe { WaitForSingleObject(process, 10_000) };
+            if startup_wait == WAIT_TIMEOUT {
+                let exit_wait = unsafe { WaitForSingleObject(process, INFINITE) };
+                if exit_wait == WAIT_OBJECT_0 {
+                    crate::show_main_window(&app);
+                    if let Err(error) = app.emit("game-exited", ()) {
+                        eprintln!(
+                            "Nyx could not notify the launcher that the game exited: {error}"
+                        );
+                    }
+                } else {
+                    eprintln!("Nyx could not wait for the game process to exit.");
+                }
+            } else if startup_wait == WAIT_OBJECT_0 {
+                eprintln!(
+                    "The selected game launcher exited within 10 seconds; Nyx remains hidden."
+                );
+            } else {
+                eprintln!("Nyx could not wait for the game process to start.");
+            }
+            let _ = unsafe { CloseHandle(process) };
         }
     });
     Ok(())
