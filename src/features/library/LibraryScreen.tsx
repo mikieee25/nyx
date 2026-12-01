@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@heroui/react";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open as openDirectory } from "@tauri-apps/plugin-dialog";
 import {
@@ -70,7 +71,7 @@ const FILTERS: { id: Filter; label: string }[] = [
 
 async function createBackdropThumbnail(source: string) {
   const image = new Image();
-  image.src = source;
+  image.src = convertFileSrc(source);
   await image.decode();
 
   const width = Math.min(256, image.naturalWidth);
@@ -84,7 +85,16 @@ async function createBackdropThumbnail(source: string) {
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Could not create an artwork thumbnail canvas.");
   context.drawImage(image, 0, 0, width, height);
-  return canvas.toDataURL("image/webp", 0.78);
+  const [red, green, blue] = context.getImageData(
+    Math.floor(width / 2),
+    Math.floor(height / 2),
+    1,
+    1,
+  ).data;
+  return {
+    thumbnail: canvas.toDataURL("image/webp", 0.78),
+    tint: `rgba(${red}, ${green}, ${blue}, .48)`,
+  };
 }
 
 export default function LibraryScreen() {
@@ -350,30 +360,6 @@ export default function LibraryScreen() {
   );
 
   useEffect(() => {
-    if (!selected?.coverDataUrl) {
-      setArtTint("rgba(42, 126, 150, .34)");
-      return;
-    }
-    let current = true;
-    const image = new Image();
-    image.onload = () => {
-      if (!current) return;
-      const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = 1;
-      const context = canvas.getContext("2d", { willReadFrequently: true });
-      if (!context) return;
-      context.drawImage(image, 0, 0, 1, 1);
-      const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
-      setArtTint(`rgba(${red}, ${green}, ${blue}, .48)`);
-    };
-    image.src = selected.coverDataUrl;
-    return () => {
-      current = false;
-      image.onload = null;
-    };
-  }, [selected?.coverDataUrl]);
-
-  useEffect(() => {
     let cancelled = false;
     let fadeTimer: number | undefined;
     const setCurrent = (current: string | null) => {
@@ -385,11 +371,17 @@ export default function LibraryScreen() {
       }, 420);
     };
 
-    if (!selected?.coverDataUrl) setCurrent(null);
+    if (!selected?.coverPath) {
+      setArtTint("rgba(42, 126, 150, .34)");
+      setCurrent(null);
+    }
     else
-      void createBackdropThumbnail(selected.coverDataUrl)
-        .then((thumbnail) => {
-          if (!cancelled) setCurrent(thumbnail);
+      void createBackdropThumbnail(selected.coverPath)
+        .then(({ thumbnail, tint }) => {
+          if (!cancelled) {
+            setArtTint(tint);
+            setCurrent(thumbnail);
+          }
         })
         .catch((error: unknown) => {
           if (!cancelled)
@@ -400,7 +392,7 @@ export default function LibraryScreen() {
       cancelled = true;
       if (fadeTimer !== undefined) window.clearTimeout(fadeTimer);
     };
-  }, [selected?.coverDataUrl]);
+  }, [selected?.coverPath]);
 
   useEffect(() => {
     const dialog = artworkDialog.current;
@@ -927,7 +919,6 @@ export default function LibraryScreen() {
       <div className="game-backdrop" aria-hidden="true">
         {backdropImages.previous && (
           <div
-            key={backdropImages.previous}
             className="backdrop-layer is-previous"
             style={{
               backgroundImage: `radial-gradient(ellipse at 50% 16%, ${artTint}, transparent 63%), url("${backdropImages.previous}")`,
@@ -936,7 +927,6 @@ export default function LibraryScreen() {
         )}
         {backdropImages.current && (
           <div
-            key={backdropImages.current}
             className="backdrop-layer is-current"
             style={{
               backgroundImage: `radial-gradient(ellipse at 50% 16%, ${artTint}, transparent 63%), url("${backdropImages.current}")`,
@@ -1132,6 +1122,7 @@ export default function LibraryScreen() {
             <>
               {visibleGames.map((game, index) => {
                 const offset = index - activeIndex;
+                if (Math.abs(offset) > 3) return null;
                 const position =
                   offset === 0
                     ? "is-active"
@@ -1151,10 +1142,10 @@ export default function LibraryScreen() {
                     aria-current={offset === 0 ? "true" : undefined}
                     onClick={() => setActivePath(game.path)}
                   >
-                    {game.coverDataUrl ? (
+                    {game.coverPath ? (
                       <img
                         className="card-cover"
-                        src={game.coverDataUrl}
+                        src={convertFileSrc(game.coverPath)}
                         alt=""
                       />
                     ) : (

@@ -2,7 +2,7 @@ export type ExecutableCandidate = { path: string; name: string };
 export type GameFolder = {
   path: string;
   name: string;
-  coverDataUrl: string | null;
+  coverPath: string | null;
   iconDataUrl: string | null;
   executables: ExecutableCandidate[];
 };

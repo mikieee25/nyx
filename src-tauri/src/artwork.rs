@@ -1,4 +1,3 @@
-use base64::{engine::general_purpose::STANDARD, Engine};
 use keyring::Entry;
 use reqwest::{redirect::Policy, Client, Url};
 use serde::Serialize;
@@ -347,15 +346,11 @@ pub(crate) async fn download_sgdb_artwork(
 
 pub(crate) fn cached_cover(app: &AppHandle, game: &Path) -> Result<Option<String>, String> {
     let base = artwork_cache_base(app, game)?;
-    let (path, mime) = [
-        ("png", "image/png"),
-        ("jpg", "image/jpeg"),
-        ("webp", "image/webp"),
-    ]
-    .into_iter()
-    .map(|(extension, mime)| (base.with_extension(extension), mime))
-    .find(|(path, _)| path.is_file())
-    .unwrap_or((base.with_extension("png"), "image/png"));
+    let path = ["png", "jpg", "webp"]
+        .into_iter()
+        .map(|extension| base.with_extension(extension))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| base.with_extension("png"));
     if !path.is_file() {
         return Ok(None);
     }
@@ -364,10 +359,5 @@ pub(crate) fn cached_cover(app: &AppHandle, game: &Path) -> Result<Option<String
     if metadata.len() > MAX_ART_BYTES {
         return Err("Cached artwork exceeds 8 MB.".into());
     }
-    let bytes =
-        fs::read(&path).map_err(|error| format!("Could not read cached artwork: {error}"))?;
-    Ok(Some(format!(
-        "data:{mime};base64,{}",
-        STANDARD.encode(bytes)
-    )))
+    Ok(Some(path.to_string_lossy().into_owned()))
 }

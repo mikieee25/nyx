@@ -26,7 +26,7 @@ pub(crate) struct ExecutableCandidate {
 pub(crate) struct GameFolder {
     path: String,
     name: String,
-    cover_data_url: Option<String>,
+    cover_path: Option<String>,
     icon_data_url: Option<String>,
     executables: Vec<ExecutableCandidate>,
 }
@@ -167,7 +167,7 @@ fn scan_game_folder(
     if executables.is_empty() {
         return None;
     }
-    let cover_data_url = match artwork::cached_cover(app, path) {
+    let cover_path = match artwork::cached_cover(app, path) {
         Ok(Some(cover)) => Some(cover),
         Ok(None) => find_cover(path),
         Err(error) => {
@@ -178,13 +178,25 @@ fn scan_game_folder(
             find_cover(path)
         }
     };
+    let cover_path = cover_path.and_then(|cover_path| {
+        match app.asset_protocol_scope().allow_file(&cover_path) {
+            Ok(()) => Some(cover_path),
+            Err(error) => {
+                warnings.push(format!(
+                    "Could not expose artwork for {}: {error}",
+                    display_path(path)
+                ));
+                None
+            }
+        }
+    });
     Some(GameFolder {
         name: path
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned(),
-        cover_data_url,
+        cover_path,
         icon_data_url: preferred_executable(path, &executables)
             .and_then(|candidate| executable_icon(Path::new(&candidate.path))),
         executables,
@@ -394,16 +406,7 @@ fn find_cover(root: &Path) -> Option<String> {
         if !canonical_path.starts_with(&canonical_root) {
             continue;
         }
-        let Ok(bytes) = fs::read(&canonical_path) else {
-            continue;
-        };
-        let mime = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-            "png" => "image/png",
-            "jpg" | "jpeg" => "image/jpeg",
-            "webp" => "image/webp",
-            _ => continue,
-        };
-        return Some(format!("data:{mime};base64,{}", STANDARD.encode(bytes)));
+        return Some(canonical_path.to_string_lossy().into_owned());
     }
     None
 }
