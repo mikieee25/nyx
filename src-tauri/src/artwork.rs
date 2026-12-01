@@ -3,9 +3,7 @@ use reqwest::{redirect::Policy, Client, Url};
 use serde::Serialize;
 use serde_json::Value;
 use std::{
-    collections::hash_map::DefaultHasher,
     fs,
-    hash::{Hash, Hasher},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -246,8 +244,13 @@ fn media_url(value: &str) -> Result<Url, String> {
 fn artwork_cache_base(app: &AppHandle, game: &Path) -> Result<PathBuf, String> {
     let game = fs::canonicalize(game)
         .map_err(|error| format!("Could not resolve game folder for artwork cache: {error}"))?;
-    let mut hasher = DefaultHasher::new();
-    game.to_string_lossy().to_lowercase().hash(&mut hasher);
+    let canonical_key = game.to_string_lossy().to_lowercase();
+    let hash = canonical_key
+        .as_bytes()
+        .iter()
+        .fold(0xcbf29ce484222325u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+        });
     let directory = app
         .path()
         .app_data_dir()
@@ -255,7 +258,7 @@ fn artwork_cache_base(app: &AppHandle, game: &Path) -> Result<PathBuf, String> {
         .join("artwork");
     fs::create_dir_all(&directory)
         .map_err(|error| format!("Could not create Nyx's artwork cache: {error}"))?;
-    Ok(directory.join(format!("{:016x}", hasher.finish())))
+    Ok(directory.join(format!("{hash:016x}")))
 }
 
 #[tauri::command]
