@@ -219,8 +219,9 @@ pub(crate) async fn search_sgdb_artwork(game_id: u64) -> Result<Vec<GridArtwork>
     Ok(images)
 }
 
-fn validate_game_folder(game_path: &str, library_roots: &[String]) -> Result<PathBuf, String> {
-    let roots = crate::library::canonical_library_roots(library_roots)?;
+fn validate_game_folder(app: &AppHandle, game_path: &str) -> Result<PathBuf, String> {
+    let library_roots = crate::library::configured_library_roots(app)?;
+    let roots = crate::library::canonical_library_roots(&library_roots)?;
     let game =
         fs::canonicalize(game_path).map_err(|error| format!("Cannot find game folder: {error}"))?;
     if !roots
@@ -263,9 +264,8 @@ pub(crate) async fn download_sgdb_artwork(
     game_path: String,
     game_id: u64,
     artwork_id: u64,
-    library_roots: Vec<String>,
 ) -> Result<(), String> {
-    let game = validate_game_folder(&game_path, &library_roots)?;
+    let game = validate_game_folder(&app, &game_path)?;
     if game_id == 0 || artwork_id == 0 {
         return Err("Choose valid SteamGridDB artwork first.".into());
     }

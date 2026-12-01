@@ -16,7 +16,12 @@ export async function loadPreferences(): Promise<GamePreferences> {
       autoSave: false,
     });
     const value = await store.get<unknown>(STORE_KEY);
-    if (value === undefined) return { ...DEFAULT_PREFERENCES };
+    if (value === undefined) {
+      const defaults = { ...DEFAULT_PREFERENCES };
+      await store.set(STORE_KEY, defaults);
+      await store.save();
+      return defaults;
+    }
     if (!value || typeof value !== "object")
       throw new Error("Nyx settings are not a valid preferences object.");
     const candidate = value as Partial<GamePreferences>;

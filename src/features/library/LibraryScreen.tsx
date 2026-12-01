@@ -261,7 +261,7 @@ export default function LibraryScreen() {
       }
       setPreferencesReady(true);
     }
-    const libraryResult = await scanGames(preferencesRef.current.libraryPaths).then(
+    const libraryResult = await scanGames().then(
       (value) => ({ ok: true as const, value }),
       (error) => ({ ok: false as const, error }),
     );
@@ -454,7 +454,7 @@ export default function LibraryScreen() {
     setNotice("");
     if (isTauri()) setGameOpen(true);
     playCue("launch", preferencesRef.current.soundEnabled);
-    void launchGame(chosenPath, preferencesRef.current.libraryPaths)
+    void launchGame(chosenPath)
       .then(() =>
         updatePreferences((old) => ({
           ...old,
@@ -880,12 +880,8 @@ export default function LibraryScreen() {
         selected.path,
         sgdbGame.id,
         artwork.id,
-        preferencesRef.current.libraryPaths,
       );
-      const refreshed = await scanGame(
-        selected.path,
-        preferencesRef.current.libraryPaths,
-      );
+      const refreshed = await scanGame(selected.path);
       if (refreshed.warnings.length)
         setNotice(refreshed.warnings.join(" · "));
       const refreshedGame = refreshed.games[0];

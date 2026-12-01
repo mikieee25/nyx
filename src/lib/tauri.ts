@@ -12,16 +12,16 @@ export type GameScanResult = { games: GameFolder[]; warnings: string[] };
 
 export { isTauri };
 
-export function scanGames(libraryRoots: string[]) {
-  return invoke<GameScanResult>("scan_games", { libraryRoots });
+export function scanGames() {
+  return invoke<GameScanResult>("scan_games");
 }
 
-export function scanGame(gamePath: string, libraryRoots: string[]) {
-  return invoke<GameScanResult>("scan_game", { gamePath, libraryRoots });
+export function scanGame(gamePath: string) {
+  return invoke<GameScanResult>("scan_game", { gamePath });
 }
 
-export function launchGame(executablePath: string, libraryRoots: string[]) {
-  return invoke<void>("launch_game", { executablePath, libraryRoots });
+export function launchGame(executablePath: string) {
+  return invoke<void>("launch_game", { executablePath });
 }
 
 export function hasSteamGridDBKey() {
@@ -48,12 +48,10 @@ export function downloadSteamGridDBArtwork(
   gamePath: string,
   gameId: number,
   artworkId: number,
-  libraryRoots: string[],
 ) {
   return invoke<void>("download_sgdb_artwork", {
     gamePath,
     gameId,
     artworkId,
-    libraryRoots,
   });
 }

@@ -7,6 +7,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_store::StoreExt;
 
 const MAX_COVER_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_EXECUTABLE_DEPTH: usize = 4;
@@ -59,21 +60,16 @@ pub(crate) fn backup_preferences_file(app: AppHandle) -> Result<String, String> 
 }
 
 #[tauri::command]
-pub(crate) async fn scan_games(
-    app: AppHandle,
-    library_roots: Vec<String>,
-) -> Result<ScanResult, String> {
+pub(crate) async fn scan_games(app: AppHandle) -> Result<ScanResult, String> {
+    let library_roots = configured_library_roots(&app)?;
     tauri::async_runtime::spawn_blocking(move || scan_games_blocking(app, library_roots))
         .await
         .map_err(|error| format!("Could not complete library scan: {error}"))
 }
 
 #[tauri::command]
-pub(crate) async fn scan_game(
-    app: AppHandle,
-    game_path: String,
-    library_roots: Vec<String>,
-) -> Result<ScanResult, String> {
+pub(crate) async fn scan_game(app: AppHandle, game_path: String) -> Result<ScanResult, String> {
+    let library_roots = configured_library_roots(&app)?;
     let roots = canonical_library_roots(&library_roots)?;
     let game_path = fs::canonicalize(&game_path)
         .map_err(|error| format!("Cannot access game folder {game_path}: {error}"))?;
@@ -101,6 +97,30 @@ pub(crate) async fn scan_game(
     })
     .await
     .map_err(|error| format!("Could not scan game folder: {error}"))
+}
+
+pub(crate) fn configured_library_roots(app: &AppHandle) -> Result<Vec<String>, String> {
+    let store = app
+        .store("nyx-settings.json")
+        .map_err(|error| format!("Could not read Nyx settings for library paths: {error}"))?;
+    let preferences = store
+        .get("preferences")
+        .ok_or("Nyx settings do not contain saved preferences yet.")?;
+    let roots = preferences
+        .get("libraryPaths")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("Nyx settings do not contain valid library paths.")?;
+    let roots: Vec<String> = roots
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if roots.is_empty() {
+        return Err("Add a library folder in Nyx settings before scanning games.".into());
+    }
+    Ok(roots)
 }
 
 fn scan_games_blocking(app: AppHandle, library_roots: Vec<String>) -> ScanResult {
@@ -528,11 +548,8 @@ fn executable_icon(_path: &Path) -> Option<String> {
 }
 
 #[tauri::command]
-pub(crate) fn launch_game(
-    app: AppHandle,
-    executable_path: String,
-    library_roots: Vec<String>,
-) -> Result<(), String> {
+pub(crate) fn launch_game(app: AppHandle, executable_path: String) -> Result<(), String> {
+    let library_roots = configured_library_roots(&app)?;
     #[cfg(windows)]
     {
         launch_game_windows(app, executable_path, library_roots)
