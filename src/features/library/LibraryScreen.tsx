@@ -234,7 +234,7 @@ export default function LibraryScreen() {
     const requestId = ++libraryRequestId.current;
     if (!isTauri()) {
       setScanError(
-        "Open Nyx as the desktop app to scan D:\\Games. The browser preview cannot read local drives.",
+        "Open Nyx as the desktop app to scan your configured local library folders. The browser preview cannot read local drives.",
       );
       setPreferencesReady(true);
       setLoading(false);
@@ -332,6 +332,9 @@ export default function LibraryScreen() {
   const favorite = selected
     ? preferences.favorites.includes(selected.path)
     : false;
+  const libraryLocations = preferences.libraryPaths.length
+    ? preferences.libraryPaths.join(" · ")
+    : "no library folders configured";
   const chosenPath =
     selected &&
     selected.executables.some(
@@ -1222,12 +1225,12 @@ export default function LibraryScreen() {
               </h3>
               <p className="empty-copy">
                 {loading
-                  ? "Nyx is scanning the game folders on D:\\Games."
+                  ? `Nyx is scanning your configured library folders: ${libraryLocations}.`
                   : scanError
-                    ? "Check that the D: drive is connected, then rescan. Nyx only reads game folders from this local library."
+                    ? "Check that your configured library folders are available, then rescan."
                     : games.length
                       ? "Try another search or library filter."
-                      : "Add each game in its own folder under D:\\Games. Nyx finds local .exe files and artwork named cover, poster, banner, artwork, or folder."}
+                      : `Add each game in its own folder inside a configured library folder (${libraryLocations}). Nyx finds local .exe files and artwork named cover, poster, banner, artwork, or folder.`}
               </p>
               {scanError && (
                 <div className="error-banner" role="alert">

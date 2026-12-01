@@ -1,10 +1,10 @@
 # Nyx
 
-Nyx is a local Windows game launcher. It reads `D:\Games`; every immediate child folder is one game. It searches those folders recursively for `.exe` files and local artwork named `cover`, `poster`, `artwork`, `banner`, or `folder` (PNG/JPG/JPEG/WebP, up to 8 MiB) in the game folder or its `covers`, `art`, `artwork`, `images`, or `media` folder. You can also search SteamGridDB from a selected game's artwork picker; chosen covers are cached in Nyx's app data and stored in the Windows Credential Manager with your API key. Nyx uses cached or local artwork offline and falls back to the first game executable's Windows icon.
+Nyx is a local Windows game launcher. Add one or more library folders in Settings; every immediate child folder is treated as a game. Nyx searches those folders recursively for `.exe` files and local artwork named `cover`, `poster`, `artwork`, `banner`, or `folder` (PNG/JPG/JPEG/WebP, up to 8 MiB) in the game folder or its `covers`, `art`, `artwork`, `images`, or `media` folder. You can also search SteamGridDB from a selected game's artwork picker; chosen covers are cached in Nyx's app data and the API key is stored in the Windows Credential Manager. Nyx uses cached or local artwork offline and falls back to the preferred game executable's Windows icon.
 
 ## Run and package
 
-- `npm run dev` starts the browser preview. The preview cannot read `D:\Games`.
+- `npm run dev` starts the browser preview. It cannot read local library folders; use the desktop app to scan games.
 - `npm run tauri:dev` runs the desktop launcher with local drive access.
 - `npm run tauri:build` creates the Windows NSIS installer at `src-tauri/target/release/bundle/nsis/Nyx_0.1.0_x64-setup.exe`.
 
