@@ -474,11 +474,12 @@ export default function LibraryScreen() {
   }, [chosenPath, selected, selectedExe?.name, updatePreferences]);
 
   const focusStep = useCallback(
-    (direction: -1 | 1) => {
+    (direction: -1 | 1, scope?: ParentNode | null) => {
       const root: ParentNode =
-        artworkOpen && artworkDialog.current?.open
+        scope ??
+        (artworkOpen && artworkDialog.current?.open
           ? artworkDialog.current
-          : document;
+          : document);
       const controls = Array.from(
         root.querySelectorAll<HTMLElement>(
           "button:not(:disabled):not(.window-control), input:not(:disabled), select:not(:disabled)",
@@ -564,6 +565,10 @@ export default function LibraryScreen() {
           setLibrarySettingsOpen(false);
           return true;
         }
+        if (action === "left" || action === "up")
+          return focusStep(-1, librarySettingsDialog.current);
+        if (action === "right" || action === "down")
+          return focusStep(1, librarySettingsDialog.current);
         if (action === "confirm") {
           const focused = document.activeElement;
           if (focused instanceof HTMLElement && focused.matches("button")) {
